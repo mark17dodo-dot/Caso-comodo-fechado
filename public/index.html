@@ -1,0 +1,880 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Caso do Cômodo Fechado — Multiplayer 3000×2100 (10 Minutos)</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    :root {
+      --bg: #0f1218;
+      --panel: #171c26;
+      --panel-2: #1f2735;
+      --text: #e8edf5;
+      --muted: #9aa7bd;
+      --accent: #f0b429;
+      --ok: #2ecc71;
+      --danger: #e74c3c;
+      --border: #2e394d;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 18px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+    header h1 { margin: 0; font-size: 1.05rem; letter-spacing: 0.4px; }
+    .hud-pills { display: flex; flex-wrap: wrap; gap: 8px; font-size: 0.85rem; }
+    .pill {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      padding: 5px 10px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .pill strong { color: var(--accent); }
+    .pill.timer-warn { border-color: var(--danger); color: #ff9b91; animation: pulse 1s infinite; }
+    .pill.timer-warn strong { color: #ff6b5b; }
+    @keyframes pulse { 50% { opacity: 0.65; } }
+
+    main {
+      display: grid;
+      grid-template-columns: minmax(320px, 1fr) 350px;
+      gap: 14px;
+      padding: 14px;
+      max-width: 1380px;
+      width: 100%;
+      margin: 0 auto;
+      flex: 1;
+    }
+    @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+
+    .canvas-wrap {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    canvas {
+      width: 100%;
+      height: auto;
+      aspect-ratio: 4 / 3;
+      border-radius: 6px;
+      background: #1a1817;
+      display: block;
+      cursor: crosshair;
+    }
+    .controls-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    button {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 12px;
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: 0.15s ease;
+    }
+    button:hover:not(:disabled) { border-color: var(--accent); color: #fff; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.primary { background: var(--accent); color: #121212; border-color: var(--accent); font-weight: 700; }
+    button.ok { background: var(--ok); color: #0c1b12; border-color: var(--ok); font-weight: 700; }
+    button.danger { background: var(--danger); color: #fff; border-color: var(--danger); font-weight: 700; }
+
+    aside { display: flex; flex-direction: column; gap: 12px; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .card h2 {
+      margin: 0 0 8px;
+      font-size: 0.9rem;
+      color: var(--accent);
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+    }
+    .search-input {
+      width: 100%;
+      padding: 7px 10px;
+      margin-bottom: 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #0d1016;
+      color: var(--text);
+      font-size: 0.84rem;
+    }
+    .clues-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 210px;
+      overflow-y: auto;
+      font-size: 0.82rem;
+    }
+    .clues-list li {
+      background: var(--panel-2);
+      border-left: 3px solid var(--accent);
+      padding: 6px 8px;
+      border-radius: 4px;
+    }
+    .clues-list li.locked { border-left-color: var(--border); color: var(--muted); }
+    .clues-list li.herring { border-left-color: var(--danger); }
+
+    .suspects {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 410px;
+      overflow-y: auto;
+    }
+    .suspect {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 8px 10px;
+      font-size: 0.81rem;
+      cursor: pointer;
+    }
+    .suspect.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .suspect small { color: var(--muted); display: block; margin-top: 2px; }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 7, 11, 0.82);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      max-width: 560px;
+      width: 100%;
+      padding: 18px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+    }
+    .modal h3 { margin: 0 0 6px; color: var(--accent); }
+    .modal p { margin: 0 0 12px; font-size: 0.9rem; line-height: 1.45; }
+    .modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+    .hint-box {
+      display: none;
+      margin-top: 10px;
+      padding: 9px 11px;
+      background: #1f2735;
+      border-left: 3px solid var(--accent);
+      border-radius: 5px;
+      font-size: 0.85rem;
+    }
+
+    .puzzle-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 12px 0; }
+    .tile {
+      aspect-ratio: 1;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 1.1rem;
+      cursor: pointer;
+    }
+    .tile.empty { background: #10141c; border-style: dashed; color: transparent; cursor: default; }
+    .tile.correct { border-color: var(--ok); color: var(--ok); }
+
+    .keypad-display { display: flex; justify-content: center; gap: 8px; margin: 12px 0; }
+    .digit-box {
+      width: 48px; height: 56px;
+      background: #0d1016; border: 2px solid var(--border); border-radius: 8px;
+      display: grid; place-items: center; font-size: 1.5rem; font-weight: 800; color: var(--accent);
+    }
+    .keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; max-width: 260px; margin: 0 auto; }
+
+    .options-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
+    .option-btn { text-align: left; padding: 10px; }
+
+    .toast {
+      position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+      background: var(--panel-2); border: 1px solid var(--accent); color: var(--text);
+      padding: 9px 16px; border-radius: 8px; font-size: 0.88rem;
+      opacity: 0; pointer-events: none; transition: opacity 0.2s; z-index: 80;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Caso do Cômodo Fechado — Multiplayer (3000×2100)</h1>
+    <div class="hud-pills">
+      <div class="pill" id="pill-timer">Tempo: <strong id="hud-timer">10:00</strong></div>
+      <div class="pill">Você: <strong id="hud-duo">Conectando...</strong></div>
+      <div class="pill">Pistas: <strong id="hud-clues">0/37</strong></div>
+      <div class="pill">Puzzles: <strong id="hud-puzzle">0/30</strong></div>
+      <div class="pill">Chave: <strong id="hud-keyclues">0/3</strong></div>
+    </div>
+  </header>
+
+  <main>
+    <section class="canvas-wrap">
+      <canvas id="game" width="1000" height="750"></canvas>
+      <div class="controls-bar">
+        <span>WASD / Setas: mover • E / Espaço / Clique: investigar</span>
+        <div style="display:flex; gap:6px;">
+          <button id="btn-reset">Reiniciar Sala</button>
+          <button id="btn-accuse" class="primary">Acusar Suspeito</button>
+        </div>
+      </div>
+    </section>
+
+    <aside>
+      <div class="card">
+        <h2>Pistas &amp; Puzzles</h2>
+        <ul class="clues-list" id="clues-list"></ul>
+      </div>
+      <div class="card">
+        <h2>15 Suspeitos</h2>
+        <input class="search-input" id="suspect-search" placeholder="Filtrar por nome, traço ou álibi..." />
+        <div class="suspects" id="suspects-list"></div>
+      </div>
+    </aside>
+  </main>
+
+  <div class="modal-backdrop" id="modal">
+    <div class="modal" id="modal-box"></div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const WORLD_W = 3000;
+    const WORLD_H = 2100;
+    const TIME_LIMIT_SEC = 600;
+    const KEY_CLUE_IDS = ['recibo', 'salto', 'alfaiate', 'residuo', 'rascunho'];
+    const MAYA_HINT_PUZZLE_IDS = new Set(['p1', 'p3', 'p5', 'p6', 'p8', 'p12', 'p18', 'p25']);
+
+    const socket = io();
+    let mySlot = 0;
+
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+
+    const state = {
+      timeLeft: TIME_LIMIT_SEC,
+      timedOut: false,
+      gameOver: false,
+      leaderIndex: 0,
+      cluesFound: new Set(),
+      solvedPuzzles: new Set(),
+      selectedSuspect: null,
+      targetPos: null,
+      camX: 0,
+      camY: 0,
+      safeCode: '7394',
+      enteredCode: '',
+      tiles: [1, 2, 3, 4, 5, 6, 8, 7, 0]
+    };
+
+    const detectives = [
+      { name: 'Detetive Leo', role: 'P1', color: '#4ea8de', x: 1460, y: 1050 },
+      { name: 'Detetive Maya', role: 'P2', color: '#f0b429', x: 1530, y: 1050 }
+    ];
+
+    const suspects = [
+      { id: 0, name: 'Dr. Arthur Vance', alibi: 'Disse que estava no jardim (sem saída no cômodo).', trait: 'Canhoto • Lavanda • Cirurgião' },
+      { id: 1, name: 'Helena Rocha', alibi: 'Afirmou que nunca tocou no cofre.', trait: 'Destra • Luvas • Arquiteta' },
+      { id: 2, name: 'Marcos Tavares', alibi: 'Disse que chegou às 22h e não bebeu chá.', trait: 'Canhoto • Relógio 21:45 • Empresário' },
+      { id: 3, name: 'Clara Mendes', alibi: 'Jurou que não conhece a vítima.', trait: 'Destra • Chaveiro • Sommelier' },
+      { id: 4, name: 'Otávio Lima', alibi: 'Disse que saiu antes do apagão.', trait: 'Canhoto • Tinta • Jornalista' },
+      { id: 5, name: 'Beatriz Nogueira', alibi: 'Estava na biblioteca revisando contratos.', trait: 'Destra • Óculos • Advogada' },
+      { id: 6, name: 'Rogério Prado', alibi: 'Dormiu na poltrona após o jantar.', trait: 'Canhoto • Charuto • Colecionador' },
+      { id: 7, name: 'Camila Freitas', alibi: 'Organizava as flores perto da janela.', trait: 'Destra • Tesoura • Botânica' },
+      { id: 8, name: 'Eduardo Salles', alibi: 'Testava o sistema de som no canto.', trait: 'Destra • Fones • Engenheiro' },
+      { id: 9, name: 'Patrícia Moura', alibi: 'Checou os vinhos na adega interna.', trait: 'Canhoto • Lenço • Crítica' },
+      { id: 10, name: 'Henrique Dias', alibi: 'Fotografava o salão para o jornal.', trait: 'Destra • Câmera • Repórter' },
+      { id: 11, name: 'Sofia Andrade', alibi: 'Ajudou a servir o chá da noite.', trait: 'Destra • Avental • Governanta' },
+      { id: 12, name: 'Gustavo Reis', alibi: 'Esperava um telefonema na varanda.', trait: 'Canhoto • Isqueiro • Corretor' },
+      { id: 13, name: 'Lorena Campos', alibi: 'Lia cartas antigas perto da lareira.', trait: 'Destra • Lupa • Historiadora' },
+      { id: 14, name: 'Diogo Ferreira', alibi: 'Conferia o quadro de luz antes da chuva.', trait: 'Canhoto • Lanterna • Zelador' }
+    ];
+
+    const triviaPool = {
+      cinema: [
+        { q: 'Qual filme de 1997 venceu o Oscar de Melhor Filme com Leonardo DiCaprio?', opts: ['Titanic', 'Gladiador', 'Matrix', 'Interestelar'], ans: 0 },
+        { q: 'Quem dirigiu "Pulp Fiction" (1994)?', opts: ['Christopher Nolan', 'Quentin Tarantino', 'Steven Spielberg', 'Martin Scorsese'], ans: 1 },
+        { q: 'Em "Matrix", qual cor de pílula Neo escolhe para ver a verdade?', opts: ['Azul', 'Verde', 'Vermelha', 'Dourada'], ans: 2 }
+      ],
+      animais: [
+        { q: 'Qual animal terrestre é o mais rápido do mundo?', opts: ['Leão', 'Guepardo', 'Cavalo', 'Avestruz'], ans: 1 },
+        { q: 'Quantos corações tem um polvo?', opts: ['1', '2', '3', '4'], ans: 2 },
+        { q: 'Qual mamífero é capaz de voar de verdade?', opts: ['Esquilo-voador', 'Morcego', 'Lêmure', 'Planador'], ans: 1 }
+      ],
+      futebol: [
+        { q: 'Quantas Copas do Mundo FIFA o Brasil venceu até 2026?', opts: ['3', '4', '5', '6'], ans: 2 },
+        { q: 'Em qual país ocorreu a Copa do Mundo de 2014?', opts: ['Rússia', 'Brasil', 'Alemanha', 'África do Sul'], ans: 1 },
+        { q: 'Qual jogador é conhecido como "Rei do Futebol"?', opts: ['Pelé', 'Zico', 'Romário', 'Ronaldo'], ans: 0 }
+      ]
+    };
+
+    const spots = [
+      {
+        id: 'recibo', label: 'Recibo da Tinturaria', x: 1500, y: 940, w: 120, h: 76, color: '#6b4f35',
+        clueTitle: 'Recibo da Tinturaria',
+        clueText: 'Retirada de paletó às 21h10 — sem marcas de chuva; urgência para jantar às 22h.',
+        deductionHint: 'Cruze com quem jura ter chegado às 22h, mas foi visto antes do apagão.',
+        allowMayaHint: true
+      },
+      {
+        id: 'salto', label: 'Tapete & Pegada', x: 1050, y: 1450, w: 160, h: 86, color: '#5b2c48',
+        clueTitle: 'Desgaste Assimétrico do Salto',
+        clueText: 'Sola interna gasta na borda externa esquerda; contraforte direito intacto.',
+        deductionHint: 'Ajuda a eliminar suspeitos destros antes de comparar álibis.',
+        allowMayaHint: true
+      },
+      {
+        id: 'alfaiate', label: 'Lareira Apagada', x: 2050, y: 1520, w: 160, h: 84, color: '#3b3f4a',
+        clueTitle: 'Nota do Alfaiate',
+        clueText: 'Fecho metálico reposicionado no punho esquerdo para evitar atrito com relógio.',
+        deductionHint: 'Compare com o hábito de quem diz ter o relógio parado às 21:45.',
+        allowMayaHint: false
+      },
+      {
+        id: 'residuo', label: 'Corpo & Xícara', x: 1500, y: 1180, w: 124, h: 78, color: '#8d3b3b',
+        clueTitle: 'Copo com Resíduo Duplo',
+        clueText: 'Cafeína + sedativo em água morna; bule frio há mais de 40 minutos.',
+        deductionHint: 'Desmente relatos de bebida fresca servida no instante do crime.',
+        allowMayaHint: true
+      },
+      {
+        id: 'rascunho', label: 'Lixeira do Escritório', x: 2350, y: 620, w: 140, h: 82, color: '#5c432d',
+        clueTitle: 'Rascunho Rasgado',
+        clueText: '"Se perguntarem pelo apagão, diga que eu já estava no...". Pressão irregular no fim.',
+        deductionHint: 'Foque em quem tinha interesse em encobrir o horário do apagão.',
+        allowMayaHint: false
+      },
+      {
+        id: 'isca_lenco', label: 'Poltrona (Lenço)', x: 640, y: 650, w: 140, h: 82, color: '#4a5568', isRedHerring: true,
+        clueTitle: 'Lenço Perfumado',
+        clueText: 'Lenço com lavanda atrás da poltrona; etiqueta aponta visita da tarde.',
+        deductionHint: 'Armadilha: cheiro antigo não prova presença na hora do assassinato.',
+        allowMayaHint: true
+      },
+      {
+        id: 'isca_relogio', label: 'Relógio de Parede', x: 2520, y: 1120, w: 135, h: 78, color: '#384659', isRedHerring: true,
+        clueTitle: 'Relógio Adiantado',
+        clueText: 'Relógio da parede 15 minutos adiantado em relação ao rádio-relógio.',
+        deductionHint: 'Armadilha: recalcule horários antes de descartar qualquer álibi.',
+        allowMayaHint: false
+      }
+    ];
+
+    const types = ['sliding', 'sequence', 'cinema', 'animais', 'futebol'];
+    for (let i = 1; i <= 30; i++) {
+      const col = (i - 1) % 6;
+      const row = Math.floor((i - 1) / 6);
+      const id = `p${i}`;
+      const kind = i === 6 ? 'safe' : types[(i - 1) % types.length];
+      spots.push({
+        id,
+        label: i === 6 ? 'Cofre (P6)' : `Puzzle P${i} (${kind})`,
+        x: 340 + col * 460,
+        y: 260 + row * 340,
+        w: 128,
+        h: 68,
+        color: i === 6 ? '#2d5a7b' : '#2a374b',
+        isPuzzle: true,
+        puzzleKind: kind,
+        puzzleId: id,
+        isSafe: i === 6,
+        clueTitle: `Puzzle P${i} Resolvido`,
+        clueText: i === 6
+          ? 'Cofre aberto (7394)! Documentos confirmam a contradição de Marcos Tavares.'
+          : `Registro forense do Puzzle P${i} anexado ao dossiê.`
+      });
+    }
+
+    function formatTime(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+    }
+
+    function renderTimerHUD() {
+      const el = document.getElementById('hud-timer');
+      const pill = document.getElementById('pill-timer');
+      el.textContent = formatTime(state.timeLeft);
+      pill.classList.toggle('timer-warn', state.timeLeft <= 60 && !state.gameOver);
+    }
+
+    function triggerTimeOut() {
+      if (isModalOpen()) return;
+      openModal(`
+        <h3 style="color:#ff6b5b;">Tempo Esgotado — Vocês Perderam!</h3>
+        <p>Os 10 minutos acabaram antes de encerrar o caso.</p>
+        <div class="modal-actions">
+          <button class="danger" onclick="socket.emit('case:reset')">Reiniciar Sala (10:00)</button>
+        </div>
+      `);
+    }
+
+    // Socket.io eventos
+    socket.on('room:full', () => {
+      openModal('<h3>Sala Cheia</h3><p>A dupla (Leo e Maya) já está conectada.</p>');
+    });
+
+    socket.on('room:init', ({ slot, state: serverState }) => {
+      mySlot = slot;
+      state.leaderIndex = slot;
+      state.timeLeft = serverState.timeLeft;
+      state.gameOver = serverState.gameOver;
+      state.timedOut = serverState.timedOut;
+      state.cluesFound = new Set(serverState.cluesFound);
+      state.solvedPuzzles = new Set(serverState.solvedPuzzles);
+      state.selectedSuspect = serverState.selectedSuspect;
+      Object.values(serverState.players).forEach((p) => {
+        if (detectives[p.slot]) {
+          detectives[p.slot].x = p.x;
+          detectives[p.slot].y = p.y;
+        }
+      });
+      renderHUD();
+      toast(slot === 0 ? 'Você entrou como Leo (P1)' : 'Você entrou como Maya (P2)');
+    });
+
+    socket.on('player:moved', ({ slot, x, y }) => {
+      if (slot !== mySlot && detectives[slot]) {
+        detectives[slot].x = x;
+        detectives[slot].y = y;
+      }
+    });
+
+    socket.on('timer:sync', ({ timeLeft, gameOver, timedOut }) => {
+      state.timeLeft = timeLeft;
+      state.gameOver = gameOver;
+      state.timedOut = timedOut;
+      renderTimerHUD();
+      if (timedOut) triggerTimeOut();
+    });
+
+    socket.on('case:sync', (patch) => {
+      state.cluesFound = new Set(patch.cluesFound);
+      state.solvedPuzzles = new Set(patch.solvedPuzzles);
+      state.selectedSuspect = patch.selectedSuspect;
+      renderHUD();
+    });
+
+    socket.on('case:ended', ({ won, timeLeft }) => {
+      state.gameOver = true;
+      state.timeLeft = timeLeft;
+      renderHUD();
+      if (won) {
+        openModal(`
+          <h3>Vitória da Dupla!</h3>
+          <p>Marcos Tavares foi desmascarado com <strong>${formatTime(timeLeft)}</strong> sobrando.</p>
+          <div class="modal-actions"><button class="primary" onclick="socket.emit('case:reset')">Nova Partida</button></div>
+        `);
+      }
+    });
+
+    socket.on('room:reset', () => location.reload());
+
+    function syncProgress() {
+      socket.emit('case:progress', {
+        cluesFound: Array.from(state.cluesFound),
+        solvedPuzzles: Array.from(state.solvedPuzzles),
+        selectedSuspect: state.selectedSuspect
+      });
+    }
+
+    const keys = {};
+    window.addEventListener('keydown', (e) => {
+      keys[e.key.toLowerCase()] = true;
+      if (state.gameOver) return;
+      if (e.key === 'e' || e.key === 'E' || e.key === ' ') { if (!isModalOpen()) interactNearest(); }
+      if (e.key === 'Escape') closeModal();
+    });
+    window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
+
+    document.getElementById('btn-reset').addEventListener('click', () => socket.emit('case:reset'));
+    document.getElementById('btn-accuse').addEventListener('click', () => { if (!state.gameOver) openAccuseModal(); });
+    document.getElementById('suspect-search').addEventListener('input', renderSuspects);
+
+    canvas.addEventListener('click', (e) => {
+      if (state.gameOver || isModalOpen()) return;
+      const rect = canvas.getBoundingClientRect();
+      const mx = ((e.clientX - rect.left) / rect.width) * canvas.width + state.camX;
+      const my = ((e.clientY - rect.top) / rect.height) * canvas.height + state.camY;
+      const clicked = spots.find(s => mx >= s.x - s.w / 2 - 14 && mx <= s.x + s.w / 2 + 14 && my >= s.y - s.h / 2 - 14 && my <= s.y + s.h / 2 + 14);
+      state.targetPos = clicked ? { x: clicked.x, y: clicked.y + clicked.h / 2 + 28, spot: clicked } : { x: mx, y: my, spot: null };
+    });
+
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.classList.remove('show'), 2300);
+    }
+    function isModalOpen() { return document.getElementById('modal').classList.contains('open'); }
+    function closeModal() { document.getElementById('modal').classList.remove('open'); }
+    function openModal(html) {
+      document.getElementById('modal-box').innerHTML = html;
+      document.getElementById('modal').classList.add('open');
+    }
+
+    function getNearestSpot() {
+      const me = detectives[mySlot] || detectives[0];
+      let best = null, bestDist = 115;
+      for (const s of spots) {
+        const d = Math.hypot(me.x - s.x, me.y - s.y);
+        if (d < bestDist) { bestDist = d; best = s; }
+      }
+      return best;
+    }
+    function interactNearest() {
+      const spot = getNearestSpot();
+      if (!spot) return toast('Aproxime-se de um objeto ou puzzle.');
+      openSpot(spot);
+    }
+
+    function completePuzzle(spot) {
+      state.solvedPuzzles.add(spot.puzzleId);
+      state.cluesFound.add(spot.id);
+      renderHUD();
+      syncProgress();
+      toast(`${spot.label} resolvido!`);
+    }
+
+    function openSpot(spot) {
+      if (state.gameOver) return;
+      if (spot.isSafe && !state.solvedPuzzles.has(spot.puzzleId)) return openSafeModal(spot);
+      if (spot.isPuzzle && !state.solvedPuzzles.has(spot.puzzleId)) return openPuzzleModal(spot);
+
+      state.cluesFound.add(spot.id);
+      renderHUD();
+      syncProgress();
+
+      const hintButton = spot.allowMayaHint
+        ? `<button onclick="document.getElementById('maya-hint').style.display='block'">Pedir dica da Maya</button>`
+        : `<button disabled title="Maya não tem dica disponível para este item">Sem dica da Maya</button>`;
+
+      openModal(`
+        <h3>${spot.clueTitle}</h3>
+        <p>${spot.clueText}</p>
+        ${spot.allowMayaHint ? `<div id="maya-hint" class="hint-box"><strong>Dica da Maya:</strong> ${spot.deductionHint}</div>` : ''}
+        <div class="modal-actions">
+          ${hintButton}
+          <button class="primary" onclick="closeModal()">Registrar</button>
+        </div>
+      `);
+    }
+
+    function openPuzzleModal(spot) {
+      const canUseMayaHint = MAYA_HINT_PUZZLE_IDS.has(spot.puzzleId);
+      const mayaBtn = canUseMayaHint
+        ? `<button onclick="autoSolvePuzzle()">Dica da Maya (Resolver)</button>`
+        : `<button disabled>Sem dica da Maya</button>`;
+
+      window.autoSolvePuzzle = () => {
+        if (!canUseMayaHint) return;
+        completePuzzle(spot);
+        closeModal();
+      };
+
+      if (spot.puzzleKind === 'sliding') {
+        const renderSliding = () => {
+          const tilesHtml = state.tiles.map((val, idx) => {
+            if (val === 0) return `<div class="tile empty"></div>`;
+            return `<div class="tile ${val === idx + 1 ? 'correct' : ''}" onclick="moveTile(${idx})">${val}</div>`;
+          }).join('');
+          openModal(`
+            <h3>${spot.label} — Quebra-Cabeça 3×3</h3>
+            <p>Organize 1 a 8 em ordem crescente.</p>
+            <div class="puzzle-grid">${tilesHtml}</div>
+            <div class="modal-actions">${mayaBtn}<button class="primary" onclick="closeModal()">Fechar</button></div>
+          `);
+        };
+        window.moveTile = (idx) => {
+          const eIdx = state.tiles.indexOf(0);
+          const r1 = Math.floor(idx / 3), c1 = idx % 3, r2 = Math.floor(eIdx / 3), c2 = eIdx % 3;
+          if (Math.abs(r1 - r2) + Math.abs(c1 - c2) === 1) {
+            [state.tiles[idx], state.tiles[eIdx]] = [state.tiles[eIdx], state.tiles[idx]];
+            if ([1,2,3,4,5,6,7,8,0].every((v, i) => state.tiles[i] === v)) {
+              completePuzzle(spot);
+              closeModal();
+              return;
+            }
+            renderSliding();
+          }
+        };
+        renderSliding();
+        return;
+      }
+
+      if (spot.puzzleKind === 'sequence') {
+        const n = parseInt(spot.puzzleId.slice(1), 10) || 1;
+        const step = 2 + (n % 4);
+        const seq = [step, step * 2, step * 3, step * 4];
+        const answer = step * 5;
+        openModal(`
+          <h3>${spot.label} — Sequência Numérica</h3>
+          <p>Complete a sequência: <strong>${seq.join(', ')}, ?</strong></p>
+          <input id="seq-input" class="search-input" type="number" placeholder="Digite o próximo número" />
+          <div class="modal-actions">
+            ${mayaBtn}
+            <button class="primary" onclick="checkSeq(${answer})">Confirmar</button>
+          </div>
+        `);
+        window.checkSeq = (ans) => {
+          const v = Number(document.getElementById('seq-input').value);
+          if (v === ans) { completePuzzle(spot); closeModal(); }
+          else toast('Sequência incorreta!');
+        };
+        return;
+      }
+
+      const pool = triviaPool[spot.puzzleKind] || triviaPool.cinema;
+      const idx = (parseInt(spot.puzzleId.slice(1), 10) || 1) % pool.length;
+      const item = pool[idx];
+      openModal(`
+        <h3>${spot.label} — Pergunta (${spot.puzzleKind.toUpperCase()})</h3>
+        <p>${item.q}</p>
+        <div class="options-grid">
+          ${item.opts.map((opt, i) => `<button class="option-btn" onclick="checkTrivia(${i}, ${item.ans})">${opt}</button>`).join('')}
+        </div>
+        <div class="modal-actions">${mayaBtn}<button onclick="closeModal()">Fechar</button></div>
+      `);
+      window.checkTrivia = (chosen, ans) => {
+        if (chosen === ans) { completePuzzle(spot); closeModal(); }
+        else toast('Resposta incorreta!');
+      };
+    }
+
+    function openSafeModal(spot) {
+      state.enteredCode = '';
+      const renderSafe = () => {
+        const boxes = Array.from({ length: 4 }, (_, i) => `<div class="digit-box">${state.enteredCode[i] || '•'}</div>`).join('');
+        const nums = [1,2,3,4,5,6,7,8,9,'C',0,'OK'].map(k =>
+          k === 'C' ? `<button onclick="safeKey('C')">C</button>`
+          : k === 'OK' ? `<button class="primary" onclick="safeKey('OK')">OK</button>`
+          : `<button onclick="safeKey('${k}')">${k}</button>`
+        ).join('');
+        openModal(`
+          <h3>Cofre da Parede (7394)</h3>
+          <p>Digite a senha de 4 dígitos para abrir o cofre.</p>
+          <div class="keypad-display">${boxes}</div>
+          <div class="keypad">${nums}</div>
+          <div class="modal-actions"><button onclick="closeModal()">Cancelar</button></div>
+        `);
+      };
+      window.safeKey = (k) => {
+        if (k === 'C') state.enteredCode = '';
+        else if (k === 'OK') {
+          if (state.enteredCode === state.safeCode) {
+            completePuzzle(spot);
+            closeModal();
+            openSpot(spot);
+            return;
+          }
+          toast('Senha incorreta!');
+          state.enteredCode = '';
+        } else if (state.enteredCode.length < 4) state.enteredCode += String(k);
+        renderSafe();
+      };
+      renderSafe();
+    }
+
+    function openAccuseModal() {
+      if (state.gameOver) return;
+      if (state.selectedSuspect === null) return toast('Selecione um dos 15 suspeitos.');
+      const matched = KEY_CLUE_IDS.filter(id => state.cluesFound.has(id));
+      if (matched.length < 3) {
+        return openModal(`
+          <h3>Provas Insuficientes</h3>
+          <p>Vocês têm <strong>${matched.length}/3</strong> pistas-chave (armadilhas não contam). Restam <strong>${formatTime(state.timeLeft)}</strong>.</p>
+          <div class="modal-actions"><button class="primary" onclick="closeModal()">Continuar</button></div>
+        `);
+      }
+      const s = suspects[state.selectedSuspect];
+      const isRight = s.id === 2;
+      openModal(`
+        <h3>Acusar ${s.name}?</h3>
+        <p>${isRight ? `Caso encerrado com ${formatTime(state.timeLeft)} restantes!` : 'Álibi inconsistente com as pistas-chave.'}</p>
+        <div class="modal-actions">
+          <button onclick="closeModal()">Voltar</button>
+          <button class="${isRight ? 'ok' : 'danger'}" onclick="finishCase(${isRight})">${isRight ? 'Encerrar Caso' : 'Tentar Novamente'}</button>
+        </div>
+      `);
+    }
+
+    window.finishCase = (won) => {
+      if (!won) return closeModal();
+      socket.emit('case:finish', { won: true });
+    };
+
+    function renderSuspects() {
+      const q = document.getElementById('suspect-search').value.trim().toLowerCase();
+      const filtered = suspects.filter(s => `${s.name} ${s.trait} ${s.alibi}`.toLowerCase().includes(q));
+      document.getElementById('suspects-list').innerHTML = filtered.map(s => `
+        <div class="suspect ${state.selectedSuspect === s.id ? 'selected' : ''}" onclick="selectSuspect(${s.id})">
+          <strong>${s.name}</strong>
+          <small>${s.trait}</small>
+          <small>${s.alibi}</small>
+        </div>
+      `).join('');
+    }
+    window.selectSuspect = (id) => {
+      state.selectedSuspect = id;
+      renderSuspects();
+      syncProgress();
+    };
+
+    function renderHUD() {
+      renderTimerHUD();
+      const d = detectives[mySlot] || detectives[0];
+      document.getElementById('hud-duo').textContent = `${d.name.split(' ')[1]} (${d.role})`;
+      document.getElementById('hud-clues').textContent = `${state.cluesFound.size}/${spots.length}`;
+      document.getElementById('hud-puzzle').textContent = `${state.solvedPuzzles.size}/30`;
+      const keyCount = KEY_CLUE_IDS.filter(id => state.cluesFound.has(id)).length;
+      document.getElementById('hud-keyclues').textContent = `${keyCount}/3`;
+      document.getElementById('btn-accuse').disabled = state.gameOver;
+
+      document.getElementById('clues-list').innerHTML = spots.map(s => {
+        const found = state.cluesFound.has(s.id);
+        const cls = found ? (s.isRedHerring ? 'herring' : '') : 'locked';
+        return `<li class="${cls}">${found ? `<strong>${s.clueTitle}:</strong> ${s.clueText}` : `${s.label} — pendente`}</li>`;
+      }).join('');
+      renderSuspects();
+    }
+
+    function update() {
+      if (state.gameOver) return;
+      const me = detectives[mySlot] || detectives[0];
+      const speed = 7.5;
+      let dx = 0, dy = 0, moved = false;
+      if (keys['w'] || keys['arrowup']) dy -= 1;
+      if (keys['s'] || keys['arrowdown']) dy += 1;
+      if (keys['a'] || keys['arrowleft']) dx -= 1;
+      if (keys['d'] || keys['arrowright']) dx += 1;
+
+      if (dx || dy) {
+        state.targetPos = null;
+        const len = Math.hypot(dx, dy);
+        me.x += (dx / len) * speed;
+        me.y += (dy / len) * speed;
+        moved = true;
+      } else if (state.targetPos) {
+        const tx = state.targetPos.x - me.x, ty = state.targetPos.y - me.y, dist = Math.hypot(tx, ty);
+        if (dist > 8) { me.x += (tx / dist) * speed; me.y += (ty / dist) * speed; moved = true; }
+        else { const sp = state.targetPos.spot; state.targetPos = null; if (sp) openSpot(sp); }
+      }
+      me.x = Math.max(90, Math.min(WORLD_W - 90, me.x));
+      me.y = Math.max(120, Math.min(WORLD_H - 90, me.y));
+      if (moved) socket.emit('player:move', { x: me.x, y: me.y });
+
+      state.camX = Math.max(0, Math.min(WORLD_W - canvas.width, me.x - canvas.width / 2));
+      state.camY = Math.max(0, Math.min(WORLD_H - canvas.height, me.y - canvas.height / 2));
+    }
+
+    function draw() {
+      ctx.fillStyle = '#261f1a';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.save();
+      ctx.translate(-state.camX, -state.camY);
+
+      ctx.strokeStyle = '#6c7a96';
+      ctx.lineWidth = 18;
+      ctx.strokeRect(40, 40, WORLD_W - 80, WORLD_H - 80);
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+      ctx.lineWidth = 1;
+      for (let x = 80; x < WORLD_W; x += 80) { ctx.beginPath(); ctx.moveTo(x, 40); ctx.lineTo(x, WORLD_H - 40); ctx.stroke(); }
+      for (let y = 80; y < WORLD_H; y += 80) { ctx.beginPath(); ctx.moveTo(40, y); ctx.lineTo(WORLD_W - 40, y); ctx.stroke(); }
+
+      const nearest = getNearestSpot();
+      for (const s of spots) {
+        const done = s.isPuzzle ? state.solvedPuzzles.has(s.puzzleId) : state.cluesFound.has(s.id);
+        ctx.fillStyle = s.color;
+        ctx.fillRect(s.x - s.w / 2, s.y - s.h / 2, s.w, s.h);
+        ctx.lineWidth = nearest && nearest.id === s.id ? 4 : 2;
+        ctx.strokeStyle = done ? '#2ecc71' : (s.isRedHerring ? '#e74c3c' : '#f0b429');
+        ctx.strokeRect(s.x - s.w / 2, s.y - s.h / 2, s.w, s.h);
+        ctx.fillStyle = '#f3f6fa';
+        ctx.font = 'bold 12px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(s.label, s.x, s.y + 4);
+      }
+
+      detectives.forEach((d, i) => {
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, 22, 0, Math.PI * 2);
+        ctx.fillStyle = d.color;
+        ctx.fill();
+        ctx.lineWidth = i === mySlot ? 4 : 2;
+        ctx.strokeStyle = i === mySlot ? '#ffffff' : '#10141c';
+        ctx.stroke();
+        ctx.fillStyle = '#0d1016';
+        ctx.font = 'bold 13px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(i === 0 ? 'L' : 'M', d.x, d.y + 5);
+      });
+      ctx.restore();
+
+      const mw = 190, mh = 133, mx = canvas.width - mw - 14, my = 14;
+      ctx.fillStyle = 'rgba(15, 18, 24, 0.88)';
+      ctx.fillRect(mx, my, mw, mh);
+      ctx.strokeStyle = '#475569';
+      ctx.strokeRect(mx, my, mw, mh);
+      for (const s of spots) {
+        const done = s.isPuzzle ? state.solvedPuzzles.has(s.puzzleId) : state.cluesFound.has(s.id);
+        ctx.fillStyle = done ? '#2ecc71' : (s.isRedHerring ? '#e74c3c' : '#f0b429');
+        ctx.fillRect(mx + (s.x / WORLD_W) * mw - 2, my + (s.y / WORLD_H) * mh - 2, 4, 4);
+      }
+      detectives.forEach(d => {
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(mx + (d.x / WORLD_W) * mw - 3, my + (d.y / WORLD_H) * mh - 3, 6, 6);
+      });
+    }
+
+    function loop() { update(); draw(); requestAnimationFrame(loop); }
+    renderHUD();
+    loop();
+  </script>
+</body>
+</html>
