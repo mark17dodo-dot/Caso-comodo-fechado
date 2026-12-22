@@ -276,6 +276,7 @@
     </aside>
   </main>
 
+  <div id="lobby" style="position:fixed;inset:0;z-index:9999;background:#101722;display:flex;align-items:center;justify-content:center;padding:24px"><div style="max-width:480px;width:100%;text-align:center;background:#202b3c;border:1px solid #52647d;border-radius:18px;padding:32px"><h1>Caso do Cômodo Fechado</h1><p>Investigação cooperativa • 2 jogadores • 10 minutos</p><h2 id="lobby-count">Conectando...</h2><p id="lobby-leo">Leo — aguardando</p><p id="lobby-maya">Maya — aguardando</p><p id="lobby-message">Compartilhe o link com seu parceiro. A partida começa automaticamente.</p></div></div>
   <div class="modal-backdrop" id="modal">
     <div class="modal" id="modal-box"></div>
   </div>
@@ -290,6 +291,20 @@
 
     const socket = io();
     let mySlot = 0;
+    let ready = false;
+    function lobby(players) {
+      ready = players.length === 2;
+      document.getElementById('lobby').style.display = ready ? 'none' : 'flex';
+      document.getElementById('lobby-count').textContent = `${players.length}/2 jogadores conectados`;
+      for (const [slot, name] of ['Leo','Maya'].entries()) {
+        const p = players.find(p => p.slot === slot);
+        document.getElementById('lobby-'+name.toLowerCase()).textContent = name + (p ? ' — conectado ✓' : ' — aguardando');
+        if(p && slot !== mySlot) Object.assign(detectives[slot], {x:p.x,y:p.y});
+      }
+      if (!ready) { state.targetPos = null; Object.keys(keys).forEach(k=>delete keys[k]); }
+    }
+    socket.on('lobby:sync', lobby);
+    socket.on('disconnect', () => lobby([]));
 
     const canvas = document.getElementById('game');
     const ctx = canvas.getContext('2d');
@@ -408,7 +423,7 @@
       const col = (i - 1) % 6;
       const row = Math.floor((i - 1) / 6);
       const id = `p${i}`;
-      const kind = i === 6 ? 'safe' : types[(i - 1) % types.length];
+      const kind = i === 6 ? 'safe' : [1,11,21].includes(i) ? 'cores' : [3,8,13,18,23,28,10,20].includes(i) ? 'tabuada' : types[(i - 1) % types.length];
       spots.push({
         id,
         label: i === 6 ? 'Cofre (P6)' : `Puzzle P${i} (${kind})`,
@@ -455,7 +470,7 @@
 
     // Socket.io eventos
     socket.on('room:full', () => {
-      openModal('<h3>Sala Cheia</h3><p>A dupla (Leo e Maya) já está conectada.</p>');
+      document.getElementById('lobby-message').textContent = 'Sala cheia. Recarregue quando houver uma vaga.';
     });
 
     socket.on('room:init', ({ slot, state: serverState }) => {
@@ -473,6 +488,7 @@
           detectives[p.slot].y = p.y;
         }
       });
+      lobby(Object.values(serverState.players));
       renderHUD();
       toast(slot === 0 ? 'Você entrou como Leo (P1)' : 'Você entrou como Maya (P2)');
     });
@@ -512,7 +528,7 @@
       }
     });
 
-    socket.on('room:reset', () => location.reload());
+    socket.on('room:reset', data => { state.timeLeft=data.timeLeft; state.gameOver=false; state.timedOut=false; state.cluesFound.clear(); state.solvedPuzzles.clear(); state.selectedSuspect=null; state.targetPos=null; for(const p of Object.values(data.players)) Object.assign(detectives[p.slot], {x:p.x,y:p.y}); closeModal(); lobby(Object.values(data.players)); renderHUD(); });
 
     function syncProgress() {
       socket.emit('case:progress', {
@@ -524,19 +540,20 @@
 
     const keys = {};
     window.addEventListener('keydown', (e) => {
+      if (['INPUT','TEXTAREA'].includes(e.target.tagName)) return;
       keys[e.key.toLowerCase()] = true;
-      if (state.gameOver) return;
+      if (!ready || state.gameOver) return;
       if (e.key === 'e' || e.key === 'E' || e.key === ' ') { if (!isModalOpen()) interactNearest(); }
       if (e.key === 'Escape') closeModal();
     });
     window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
 
     document.getElementById('btn-reset').addEventListener('click', () => socket.emit('case:reset'));
-    document.getElementById('btn-accuse').addEventListener('click', () => { if (!state.gameOver) openAccuseModal(); });
+    document.getElementById('btn-accuse').addEventListener('click', () => { if (ready && !state.gameOver) openAccuseModal(); });
     document.getElementById('suspect-search').addEventListener('input', renderSuspects);
 
     canvas.addEventListener('click', (e) => {
-      if (state.gameOver || isModalOpen()) return;
+      if (!ready || state.gameOver || isModalOpen()) return;
       const rect = canvas.getBoundingClientRect();
       const mx = ((e.clientX - rect.left) / rect.width) * canvas.width + state.camX;
       const my = ((e.clientY - rect.top) / rect.height) * canvas.height + state.camY;
@@ -582,7 +599,7 @@
     }
 
     function openSpot(spot) {
-      if (state.gameOver) return;
+      if (!ready || state.gameOver) return;
       if (spot.isSafe && !state.solvedPuzzles.has(spot.puzzleId)) return openSafeModal(spot);
       if (spot.isPuzzle && !state.solvedPuzzles.has(spot.puzzleId)) return openPuzzleModal(spot);
 
@@ -617,7 +634,27 @@
         closeModal();
       };
 
+      if (spot.puzzleKind === 'cores') {
+        const colors = ['#ef4444','#3b82f6','#22c55e','#eab308','#a855f7'];
+        const names = ['Vermelho','Azul','Verde','Amarelo','Roxo'];
+        const order = [2,4,0,1,3].map(v=>(v+Number(spot.puzzleId.slice(1)))%5);
+        const linked = new Set(); let selected = -1;
+        const drawColors = () => {
+          const button = (v,side) => `<button style="background:${colors[v]};color:#101010;font-weight:bold;min-height:40px;outline:${side===0&&selected===v?'3px solid white':'none'}" ${linked.has(v)?'disabled':''} onclick="linkColor(${v},${side})">${linked.has(v)?'✓ ':''}${names[v]}</button>`;
+          openModal(`<h3>Conecte os fios coloridos</h3><p>Escolha uma cor à esquerda e seu par à direita. ${linked.size}/5 conexões.</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:28px"><div style="display:grid;gap:8px">${colors.map((_,v)=>button(v,0)).join('')}</div><div style="display:grid;gap:8px">${order.map(v=>button(v,1)).join('')}</div></div><div class="modal-actions"><button onclick="closeModal()">Fechar</button></div>`);
+        };
+        window.linkColor = (v,side) => { if(side===0) selected=v; else if(selected===v){linked.add(v);selected=-1;} else {toast('Escolha o par da mesma cor!');return;} if(linked.size===5){completePuzzle(spot);closeModal();} else drawColors(); };
+        drawColors(); return;
+      }
+      if (spot.puzzleKind === 'tabuada') {
+        let round=0; const n=Number(spot.puzzleId.slice(1));
+        const ask=()=>{const a=1+(n*3+round*7)%10,b=1+(n*7+round*3)%10;
+          openModal(`<h3>Tabuada — ${round+1}/3</h3><p>Quanto é <strong>${a} × ${b}</strong>?</p><form onsubmit="event.preventDefault();checkMath()"><input id="math-answer" type="number" required class="search-input" placeholder="Resposta"><div class="modal-actions"><button type="button" onclick="closeModal()">Fechar</button><button class="primary" type="submit">Confirmar</button></div></form>`);
+          window.checkMath=()=>{if(Number(document.getElementById('math-answer').value)!==a*b){toast('Resposta incorreta. Tente novamente!');return;} if(++round===3){completePuzzle(spot);closeModal();}else ask();}; document.getElementById('math-answer').focus();};
+        ask();return;
+      }
       if (spot.puzzleKind === 'sliding') {
+        state.tiles = [1,2,3,4,5,6,0,7,8];
         const renderSliding = () => {
           const tilesHtml = state.tiles.map((val, idx) => {
             if (val === 0) return `<div class="tile empty"></div>`;
@@ -721,7 +758,7 @@
     }
 
     function openAccuseModal() {
-      if (state.gameOver) return;
+      if (!ready || state.gameOver) return;
       if (state.selectedSuspect === null) return toast('Selecione um dos 15 suspeitos.');
       const matched = KEY_CLUE_IDS.filter(id => state.cluesFound.has(id));
       if (matched.length < 3) {
@@ -784,7 +821,7 @@
     }
 
     function update() {
-      if (state.gameOver) return;
+      if (!ready || state.gameOver) return;
       const me = detectives[mySlot] || detectives[0];
       const speed = 7.5;
       let dx = 0, dy = 0, moved = false;

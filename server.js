@@ -25,7 +25,7 @@ const roomState = {
 
 setInterval(() => {
   const connected = Object.keys(roomState.players).length;
-  if (connected === 0 || roomState.gameOver || roomState.timedOut) return;
+  if (connected !== 2 || roomState.gameOver || roomState.timedOut) return;
 
   roomState.timeLeft = Math.max(0, roomState.timeLeft - 1);
   if (roomState.timeLeft === 0) {
@@ -59,18 +59,18 @@ io.on('connection', (socket) => {
   };
 
   socket.emit('room:init', { slot, state: roomState });
-  socket.broadcast.emit('player:joined', roomState.players[socket.id]);
+  io.emit('lobby:sync', Object.values(roomState.players));
 
   socket.on('player:move', ({ x, y }) => {
     const p = roomState.players[socket.id];
-    if (!p || roomState.gameOver) return;
+    if (!p || Object.keys(roomState.players).length !== 2 || roomState.gameOver) return;
     p.x = Math.max(90, Math.min(2910, Number(x) || p.x));
     p.y = Math.max(120, Math.min(2010, Number(y) || p.y));
     socket.broadcast.emit('player:moved', { id: socket.id, slot: p.slot, x: p.x, y: p.y });
   });
 
   socket.on('case:progress', (patch) => {
-    if (roomState.gameOver) return;
+    if (Object.keys(roomState.players).length !== 2 || roomState.gameOver) return;
     if (Array.isArray(patch.cluesFound)) {
       roomState.cluesFound = Array.from(new Set([...roomState.cluesFound, ...patch.cluesFound]));
     }
@@ -88,7 +88,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('case:finish', ({ won }) => {
-    if (!won) return;
+    if (!won || Object.keys(roomState.players).length !== 2 || roomState.gameOver) return;
     roomState.gameOver = true;
     io.emit('case:ended', { won: true, timeLeft: roomState.timeLeft });
   });
@@ -110,6 +110,7 @@ io.on('connection', (socket) => {
   socket.on('disconnect', () => {
     delete roomState.players[socket.id];
     io.emit('player:left', { id: socket.id });
+    io.emit('lobby:sync', Object.values(roomState.players));
   });
 });
 
