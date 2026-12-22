@@ -18,3 +18,10 @@
    - **Build Command:** `npm install`
    - **Start Command:** `npm start`
 4. Abra a URL `.onrender.com` e compartilhe com o segundo jogador.
+
+## Publicação automática
+O arquivo render.yaml permite criar o serviço via New > Blueprint no Render.
+No GitHub, extraia o ZIP antes de enviar. Envie os arquivos e a pasta public
+na raiz do repositório, não o ZIP. No Render, deixe Root Directory vazio.
+Não use Static Site nem GitHub Pages: o jogo precisa de um servidor Node.js.
+A rota /health permite verificar se o servidor está respondendo.

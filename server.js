@@ -10,6 +10,7 @@ const io = new Server(server);
 const PORT = process.env.PORT || 3000;
 const TIME_LIMIT_SEC = 600;
 
+app.get('/health', (req, res) => res.status(200).send('OK'));
 app.use(express.static(path.join(__dirname, 'public')));
 
 const roomState = {
@@ -112,6 +113,6 @@ io.on('connection', (socket) => {
   });
 });
 
-server.listen(PORT, () => {
+server.listen(PORT, '0.0.0.0', () => {
   console.log(`Servidor rodando na porta ${PORT}`);
 });
